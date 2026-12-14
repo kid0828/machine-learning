@@ -204,7 +204,11 @@ function toSample(src,w,h){
   return {x,thumb:work.toDataURL('image/jpeg',.75)};
 }
 const fromVideo=()=>toSample(vid,vid.videoWidth,vid.videoHeight);
-async function fromFile(f){const b=await createImageBitmap(f);const s=toSample(b,b.width,b.height);b.close&&b.close();return s}
+function loadImg(f){return new Promise((ok,no)=>{const u=URL.createObjectURL(f),im=new Image();im.onload=()=>{ok(im);setTimeout(()=>URL.revokeObjectURL(u),1000)};im.onerror=()=>{URL.revokeObjectURL(u);no(new Error('decode'))};im.src=u})}
+async function fromFile(f){
+  try{const im=await loadImg(f);const w=im.naturalWidth,h=im.naturalHeight;if(!w||!h)throw 0;return toSample(im,w,h)}
+  catch(_){const b=await createImageBitmap(f);const s=toSample(b,b.width,b.height);b.close&&b.close();return s}
+}
 
 function setStep(k){[...$('steps').children].forEach((d,i)=>{d.classList.toggle('on',i===k);d.classList.toggle('done',i<k)})}
 
@@ -219,7 +223,8 @@ function updCard(i){const el=$('cls').querySelector(`.card[data-i="${i}"]`);if(!
 function readyCheck(){
   const ok=classes.every(c=>c.s.length>=3);
   $('trainBtn').disabled=!ok||busy;
-  if(!busy&&!model)$('tStat').textContent=ok?`준비 완료 — 총 ${classes.reduce((a,c)=>a+c.s.length,0)}장. ‘학습 시작’을 누르세요.`:'클래스마다 사진을 3장 이상 담으면 학습할 수 있어요.';
+  const need=classes.filter(c=>c.s.length<3).map(c=>`${c.name} ${3-c.s.length}장`);
+  if(!busy)$('tStat').textContent=ok?`준비 완료 — 총 ${classes.reduce((a,c)=>a+c.s.length,0)}장. ‘학습 시작’을 누르세요.`:`클래스마다 3장 이상 필요해요. 더 필요한 사진: ${need.join(', ')}`+(classes.some(c=>!c.s.length)&&classes.length>2?' (안 쓰는 클래스는 × 로 지우세요)':'');
   if(!model)setStep(ok?1:0);
 }
 function addSample(i,s){if(classes[i].s.length>=300)return;classes[i].s.push(s);updCard(i)}
@@ -236,7 +241,12 @@ cls.addEventListener('click',e=>{
 });
 cls.addEventListener('contextmenu',e=>{if(e.target.closest('[data-cap]'))e.preventDefault()});
 cls.addEventListener('input',e=>{if(e.target.matches('.nm'))classes[+e.target.dataset.i].name=e.target.value||'이름 없음'});
-cls.addEventListener('change',async e=>{const u=e.target.closest('[data-up]');if(!u)return;const i=+u.dataset.up;for(const f of u.files){try{addSample(i,await fromFile(f))}catch(_){}}u.value=''});
+cls.addEventListener('change',async e=>{
+  const u=e.target.closest('[data-up]');if(!u)return;const i=+u.dataset.up,fs=[...u.files];u.value='';
+  let ok=0,bad=0;$('camMsg').textContent=`사진 ${fs.length}장을 불러오는 중…`;
+  for(const f of fs){try{addSample(i,await fromFile(f));ok++}catch(_){bad++}}
+  $('camMsg').textContent=`‘${classes[i].name}’에 ${ok}장을 담았어요.`+(bad?` ${bad}장은 이 브라우저가 열지 못했어요(HEIC 등). 카메라 설정에서 ‘호환성 우선’을 고르거나 다른 사진을 써 보세요.`:'');
+});
 $('addCls').onclick=()=>{if(classes.length>=6)return;classes.push({name:'클래스 '+(classes.length+1),s:[]});renderClasses()};
 
 /* camera */
@@ -301,22 +311,31 @@ $('trainBtn').onclick=async()=>{
   classes.forEach((c,ci)=>c.s.forEach(s=>{for(const v of [s.x,flip(s.x)]){X.set(v,k*P);Y[k*n+ci]=1;k++}}));
   const xs=tf.tensor4d(X,[N,S,S,3]),ys=tf.tensor2d(Y,[N,n]);
   if(model){model.dispose();model=null}
-  const m=build(n);hist=[];draw();
-  const E=+$('ep').value;
-  $('tStat').textContent=`학습 데이터 ${N}장(반전 포함)으로 시작합니다…`;
+  const E=+$('ep').value;let m=null,msg='',bad=false;
   try{
+   await tf.ready();
+   for(let attempt=0;attempt<2;attempt++){
+    m=build(n);hist=[];draw();bad=false;
+    $('tStat').textContent=`학습 데이터 ${N}장(반전 포함)으로 시작합니다…`+(attempt?' (호환 모드)':'');
     await m.fit(xs,ys,{epochs:E,batchSize:16,shuffle:true,callbacks:{onEpochEnd:async(e,l)=>{
+      if(!isFinite(l.loss)){bad=true;m.stopTraining=true;return}
       const acc=l.acc??l.accuracy;hist.push({loss:l.loss,acc});
       $('bar').style.width=((e+1)/E*100)+'%';
       $('tStat').textContent=`${e+1} / ${E}번째 반복 · 손실 ${l.loss.toFixed(3)} · 정확도 ${(acc*100).toFixed(0)}%`;
       $('accBig').textContent=(acc*100).toFixed(0)+'%';$('lossBig').textContent=l.loss.toFixed(2);
       draw();await tf.nextFrame();
     }}});
-    model=m;feat=tf.model({inputs:m.inputs,outputs:m.layers[0].output});
-    $('tStat').textContent+=' — 학습 완료! 아래에서 새 사진을 분류해 보세요.';
-    setStep(3);$('verdict').textContent='새 사진을 넣어 보세요';
-  }catch(err){$('tStat').textContent='학습 중 오류가 났어요: '+err.message;m.dispose()}
+    if(!bad||tf.getBackend()==='cpu')break;
+    /* iPad·iPhone GPU에서 계산이 깨지면(NaN) CPU로 다시 학습 */
+    m.dispose();m=null;await tf.setBackend('cpu');
+   }
+   if(bad)throw new Error('계산 값이 깨졌어요(NaN). 사진 수를 줄여 다시 시도해 보세요.');
+   model=m;feat=tf.model({inputs:m.inputs,outputs:m.layers[0].output});
+   msg=`${$('tStat').textContent} — 학습 완료! 아래에서 새 사진을 분류해 보세요.`;
+  }catch(err){msg='학습 중 오류가 났어요: '+(err&&err.message||err);if(m)m.dispose()}
   xs.dispose();ys.dispose();busy=false;readyCheck();predUI();
+  $('tStat').textContent=msg;
+  if(model){setStep(3);$('verdict').textContent='새 사진을 넣어 보세요'}
 };
 
 /* chart */
