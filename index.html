@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>카메라 이미지 분류기</title>
+<meta name="claude:search" content="카메라나 사진 업로드로 클래스별 이미지를 모은 뒤 브라우저 안에서 작은 합성곱 신경망(CNN)을 학습시키고, 새 사진을 분류하는 기계학습 실습 웹앱입니다. 데이터 수집, 전처리, 학습 곡선, 특징 지도와 클래스별 확률까지 분류 과정을 단계별로 보여 줍니다. Teachable Machine과 비슷한 이미지 분류 체험 도구입니다.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;600;700&family=Noto+Serif+KR:wght@600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#10191e);--ink:light-dark(#121212,#eef2f4);--mut:light-dark(#596168,#9fb0ba);--red:#e3120b;--sl:light-dark(#2e6f8e,#7cbbdb);--pn:light-dark(#e3ecf0,#182730);--rule:light-dark(#cfd8dd,#2b3d48)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 'Noto Sans KR',system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:'Noto Serif KR',Georgia,serif;font-weight:700;line-height:1.15;margin:0}
+h2{font-size:clamp(24px,3.4vw,32px)}
+.wrap{max-width:1240px;margin:0 auto;padding:0 clamp(16px,3vw,32px)}
+button,.btn2{font:600 15px/1 'Noto Sans KR',sans-serif;min-height:44px;padding:0 16px;border-radius:6px;border:1.5px solid var(--ink);background:var(--ink);color:var(--bg);cursor:pointer;display:inline-flex;align-items:center;gap:6px;touch-action:manipulation}
+button.ghost,.btn2{background:transparent;color:var(--ink)}
+button:disabled{opacity:.4;cursor:not-allowed}
+button:focus-visible,.btn2:focus-within,input:focus-visible,select:focus-visible{outline:3px solid var(--sl);outline-offset:2px}
+.mut{color:var(--mut)}
+section{border-top:1px solid var(--rule);padding:36px 0}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+
+<style>
+header{padding:0 0 28px}
+.tab{display:inline-block;background:var(--red);color:#fff;font-weight:700;font-size:14px;padding:6px 12px;margin-bottom:18px}
+h1{font-size:clamp(32px,5vw,50px);max-width:18ch}
+.lede{font-size:17px;max-width:62ch;margin:14px 0 24px}
+.steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;border-top:3px solid var(--ink)}
+.steps div{padding:12px 12px 0 0;border-top:3px solid transparent;margin-top:-3px;transition:border-color .3s}
+.steps b{display:block;font-size:16px}.steps span{font-size:13px;color:var(--mut);line-height:1.4;display:block}
+.steps .on{border-color:var(--red)}.steps .on b{color:var(--red)}
+.steps .done b::after{content:" ✓";color:var(--sl)}
+@media(max-width:600px){.steps{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<header class="wrap" style="padding-top:28px">
+  <span class="tab">기계학습 실습</span>
+  <h1>찍고, 학습시키고, 새 사진을 분류해 보세요</h1>
+  <p class="lede">클래스마다 사진을 몇십 장 모으면 이 브라우저 안에서 작은 합성곱 신경망(CNN)이 학습됩니다. 그다음 새 사진을 넣으면 모델이 사진을 어떻게 숫자로 바꾸고, 어떤 특징을 보고, 어떤 확률로 판단하는지 단계별로 보여 줍니다. 사진은 서버로 보내지 않고 이 기기 안에서만 처리돼요.</p>
+  <div class="steps" id="steps">
+    <div class="on"><b>데이터 수집</b><span>클래스별로 사진 모으기</span></div>
+    <div><b>전처리</b><span>64×64 픽셀, 0~1 숫자로 변환</span></div>
+    <div><b>학습</b><span>CNN이 오차를 줄이며 가중치 조정</span></div>
+    <div><b>예측</b><span>새 사진의 클래스별 확률 계산</span></div>
+  </div>
+</header>
+
+<style>
+.collect{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:28px;margin-top:20px}
+@media(max-width:860px){.collect{grid-template-columns:minmax(0,1fr)}}
+.cam{background:var(--pn);padding:16px}
+.view{aspect-ratio:4/3;background:#0b1114;display:grid;place-items:center;overflow:hidden;position:relative}
+.view video{width:100%;height:100%;object-fit:cover;display:none}
+.cam.on .view video{display:block}.cam.on .view p{display:none}
+.view p{color:#b9c7cf;text-align:center;padding:20px;margin:0;font-size:15px}
+.camrow{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+#camMsg{font-size:14px;margin:10px 0 0}
+.card{border-top:2px solid var(--ink);padding:12px 0 16px}
+.ch{display:flex;align-items:center;gap:10px}
+.ch input{flex:1;font:700 18px/1.3 'Noto Sans KR',sans-serif;border:0;border-bottom:1.5px dashed var(--rule);background:transparent;color:var(--ink);padding:6px 0;min-height:40px}
+.cnt{font-weight:700;color:var(--sl);white-space:nowrap}
+.x{min-height:36px;padding:0 10px;background:transparent;color:var(--mut);border-color:var(--rule)}
+.th{display:flex;flex-wrap:wrap;gap:4px;min-height:52px;margin:10px 0;align-items:center}
+.th img{width:48px;height:48px;object-fit:cover;border-radius:3px}
+.empty{font-size:14px;color:var(--mut)}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+.hold{background:var(--red);border-color:var(--red);color:#fff;user-select:none;-webkit-user-select:none}
+.hold.rec{box-shadow:0 0 0 4px color-mix(in srgb,var(--red) 30%,transparent)}
+.addrow{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.note{font-size:13px;color:var(--mut)}
+</style>
+<section class="wrap" id="s1">
+  <h2>데이터 모으기</h2>
+  <p class="mut" style="max-width:62ch;margin:8px 0 0">구분하고 싶은 대상을 클래스로 정하고(예: 컵 / 손 / 빈 책상) 각 클래스에 사진을 담으세요. 각도와 거리를 조금씩 바꿔 20~50장쯤 담으면 결과가 좋아집니다.</p>
+  <div class="collect">
+    <div class="cam" id="camBox">
+      <div class="view"><video id="vid" playsinline muted></video><p>카메라가 꺼져 있어요</p></div>
+      <div class="camrow">
+        <button id="camOn">카메라 켜기</button>
+        <button class="ghost" id="camOff" hidden>카메라 끄기</button>
+        <button class="ghost" id="demo">예시 데이터로 체험</button>
+      </div>
+      <p id="camMsg" class="mut">카메라를 켠 뒤 클래스 카드의 빨간 버튼을 누르고 있으면 사진이 연속으로 담겨요. 카메라가 없으면 ‘사진 올리기’를 쓰세요(휴대폰에서는 바로 촬영할 수 있어요).</p>
+    </div>
+    <div>
+      <div id="cls"></div>
+      <div class="addrow"><button class="ghost" id="addCls">+ 클래스 추가</button></div>
+    </div>
+  </div>
+</section>
+
+<style>
+.trainGrid{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,7fr);gap:28px;margin-top:20px}
+@media(max-width:860px){.trainGrid{grid-template-columns:minmax(0,1fr)}}
+.arch{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:12px 0 18px;font-size:13px}
+.arch span{background:var(--pn);padding:6px 9px;border-radius:4px}
+.arch i{font-style:normal;color:var(--mut)}
+label.f{display:flex;align-items:center;gap:10px;font-size:15px;margin-bottom:14px}
+select{font:16px 'Noto Sans KR',sans-serif;min-height:44px;padding:0 10px;border:1.5px solid var(--rule);border-radius:6px;background:var(--bg);color:var(--ink)}
+.prog{height:10px;background:var(--pn);margin:16px 0 8px}
+.prog div{height:100%;width:0;background:var(--red);transition:width .2s}
+#tStat{font-size:15px;font-weight:600}
+.chart{background:var(--pn);padding:14px 14px 8px}
+.chart svg{width:100%;height:200px;display:block}
+.leg{display:flex;gap:16px;font-size:13px;margin-top:6px;color:var(--mut)}
+.leg b{display:inline-block;width:14px;height:3px;vertical-align:middle;margin-right:6px}
+.big{font:700 clamp(32px,5vw,44px)/1 'Noto Serif KR',serif}
+</style>
+<section class="wrap" id="s2">
+  <h2>학습시키기</h2>
+  <div class="trainGrid">
+    <div>
+      <p class="mut" style="margin:8px 0 0">모든 사진을 64×64 픽셀로 줄이고 좌우 반전 사본을 더해 데이터를 두 배로 늘린 뒤, 아래 구조의 신경망을 학습시킵니다.</p>
+      <div class="arch" id="arch"></div>
+      <label class="f">반복 횟수(에포크)
+        <select id="ep"><option>15</option><option selected>25</option><option>40</option><option>60</option></select></label>
+      <button id="trainBtn">학습 시작</button>
+      <div class="prog"><div id="bar"></div></div>
+      <div id="tStat" class="mut">클래스마다 사진을 3장 이상 담으면 학습할 수 있어요.</div>
+    </div>
+    <div class="chart">
+      <div style="display:flex;justify-content:space-between;align-items:end;gap:12px;flex-wrap:wrap">
+        <div><div class="mut" style="font-size:13px">학습 정확도</div><div class="big" id="accBig">–</div></div>
+        <div style="text-align:right"><div class="mut" style="font-size:13px">손실(오차)</div><div class="big" id="lossBig" style="color:var(--red)">–</div></div>
+      </div>
+      <svg id="svg" aria-label="에포크별 손실과 정확도 그래프"></svg>
+      <div class="leg"><span><b style="background:var(--red)"></b>손실 — 내려갈수록 좋음</span><span><b style="background:var(--sl)"></b>정확도 — 올라갈수록 좋음</span></div>
+    </div>
+  </div>
+</section>
+
+<style>
+.pipe{display:grid;grid-template-columns:minmax(0,3fr) auto minmax(0,4fr) auto minmax(0,4fr);gap:14px;align-items:start;margin-top:22px}
+.arrow{align-self:center;font-size:28px;color:var(--mut)}
+@media(max-width:900px){.pipe{grid-template-columns:minmax(0,1fr)}.arrow{transform:rotate(90deg);justify-self:center}}
+.stage{background:var(--pn);padding:14px}
+.stage h3{font-size:16px;margin:0 0 4px}.stage p{font-size:13px;color:var(--mut);margin:0 0 10px;line-height:1.5}
+#pIn{width:100%;aspect-ratio:1;image-rendering:pixelated;display:block;background:#0b1114}
+.px{font:13px/1.5 ui-monospace,Menlo,monospace;margin-top:8px}
+.fm{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.fm canvas{width:100%;aspect-ratio:1;image-rendering:pixelated;background:#0b1114;display:block}
+.prob{display:grid;gap:10px}
+.pr{display:grid;grid-template-columns:minmax(0,1fr) 3.5em;gap:8px;align-items:center;font-size:15px}
+.pr .t{grid-column:1/-1;display:flex;justify-content:space-between;font-weight:600}
+.pr .b{grid-column:1/-1;height:12px;background:color-mix(in srgb,var(--ink) 10%,transparent)}
+.pr .b div{height:100%;background:var(--sl);transition:width .25s}
+.pr.top .b div{background:var(--red)}.pr.top .t{color:var(--red)}
+#verdict{font:700 clamp(26px,4vw,38px)/1.2 'Noto Serif KR',serif;margin:6px 0 0}
+.prow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:14px}
+</style>
+<section class="wrap" id="s3">
+  <h2>새 사진 분류하기</h2>
+  <p class="mut" style="max-width:62ch;margin:8px 0 0">학습에 쓰지 않은 새 사진을 넣어 보세요. 모델이 사진을 숫자로 바꾸고, 첫 합성곱 층에서 윤곽과 색 같은 특징을 뽑은 뒤, 마지막 층에서 클래스별 확률을 냅니다.</p>
+  <div class="prow">
+    <button id="snap" disabled>카메라로 찍어서 분류</button>
+    <label class="btn2" id="upLbl">사진 올려서 분류<input type="file" accept="image/*" id="pUp" hidden disabled></label>
+    <button class="ghost" id="liveBtn" disabled>실시간 분류 켜기</button>
+    <button class="ghost" id="demoTest" hidden>새 예시 그림으로 시험</button>
+  </div>
+  <p id="verdict" class="mut">먼저 모델을 학습시켜 주세요</p>
+  <div class="pipe">
+    <div class="stage"><h3>입력과 전처리</h3><p>가운데를 정사각형으로 잘라 64×64로 줄이면 64×64×3 = 12,288개의 숫자(0~1)가 됩니다.</p><canvas id="pIn" width="64" height="64"></canvas><div class="px mut" id="pxv">가운데 픽셀 R – G – B –</div></div>
+    <div class="arrow">→</div>
+    <div class="stage"><h3>특징 지도 (첫 합성곱 층)</h3><p>3×3 필터 8개가 사진 위를 훑으며 반응한 곳이 밝게 보여요. 윤곽, 특정 색, 밝기 차이 같은 특징입니다.</p><div class="fm" id="fm"></div></div>
+    <div class="arrow">→</div>
+    <div class="stage"><h3>클래스별 확률 (출력층)</h3><p>소프트맥스로 합이 100%가 되게 만든 값이에요. 가장 높은 클래스가 예측 결과입니다.</p><div class="prob" id="prob"><span class="empty">학습 후 표시됩니다</span></div></div>
+  </div>
+</section>
+
+<style>
+.how{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;margin-top:16px}
+@media(max-width:760px){.how{grid-template-columns:minmax(0,1fr)}}
+.how h3{font-size:17px;margin:0 0 6px;border-top:2px solid var(--ink);padding-top:10px}
+.how p{margin:0;font-size:15px;color:var(--mut)}
+footer{padding:24px 0 48px;font-size:13px;color:var(--mut)}
+</style>
+<section class="wrap">
+  <h2>정확도가 낮다면</h2>
+  <div class="how">
+    <div><h3>배경을 다양하게</h3><p>클래스마다 배경이 다르면 모델이 물체 대신 배경을 외워 버려요. 같은 장소에서 물체만 바꿔 찍어 보세요.</p></div>
+    <div><h3>사진 수를 고르게</h3><p>한 클래스만 사진이 많으면 그 클래스로 쏠리기 쉬워요. 클래스마다 비슷한 수를 담으세요.</p></div>
+    <div><h3>학습 정확도 ≠ 실전 정확도</h3><p>학습 정확도 100%라도 새 사진에서 틀릴 수 있어요(과적합). 새 사진으로 꼭 시험해 보세요.</p></div>
+  </div>
+</section>
+<footer class="wrap">TensorFlow.js로 브라우저 안에서 학습하고 예측합니다. 페이지를 닫으면 모은 사진과 모델은 사라집니다.</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+<script>
+{
+const S=64,$=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let classes=[{name:'클래스 1',s:[]},{name:'클래스 2',s:[]},{name:'클래스 3',s:[]}];
+let stream=null,model=null,feat=null,names=[],hist=[],live=false,busy=false,demoMode=false,holdT=null;
+const work=document.createElement('canvas');work.width=work.height=S;
+const wctx=work.getContext('2d',{willReadFrequently:true});
+const vid=$('vid');
+
+function toSample(src,w,h){
+  const m=Math.min(w,h);
+  wctx.drawImage(src,(w-m)/2,(h-m)/2,m,m,0,0,S,S);
+  const d=wctx.getImageData(0,0,S,S).data,x=new Float32Array(S*S*3);
+  for(let i=0,j=0;i<d.length;i+=4){x[j++]=d[i]/255;x[j++]=d[i+1]/255;x[j++]=d[i+2]/255}
+  return {x,thumb:work.toDataURL('image/jpeg',.75)};
+}
+const fromVideo=()=>toSample(vid,vid.videoWidth,vid.videoHeight);
+async function fromFile(f){const b=await createImageBitmap(f);const s=toSample(b,b.width,b.height);b.close&&b.close();return s}
+
+function setStep(k){[...$('steps').children].forEach((d,i)=>{d.classList.toggle('on',i===k);d.classList.toggle('done',i<k)})}
+
+function cardHTML(c,i){
+  return `<div class="card" data-i="${i}"><div class="ch"><input class="nm" data-i="${i}" value="${esc(c.name)}" aria-label="클래스 이름"><span class="cnt">${c.s.length}장</span>${classes.length>2?`<button class="x" data-del="${i}" aria-label="클래스 삭제">×</button>`:''}</div>
+  <div class="th">${thumbs(c)}</div>
+  <div class="row"><button class="hold" data-cap="${i}" ${stream?'':'disabled'}>누르고 있으면 촬영</button><label class="btn2">사진 올리기<input type="file" accept="image/*" multiple data-up="${i}" hidden></label><button class="ghost" data-clr="${i}" ${c.s.length?'':'hidden'}>비우기</button></div></div>`;
+}
+const thumbs=c=>c.s.length?c.s.slice(-14).map(s=>`<img src="${s.thumb}" alt="">`).join('')+(c.s.length>14?`<span class="empty">외 ${c.s.length-14}장</span>`:''):'<span class="empty">아직 사진이 없어요</span>';
+function renderClasses(){$('cls').innerHTML=classes.map(cardHTML).join('');readyCheck()}
+function updCard(i){const el=$('cls').querySelector(`.card[data-i="${i}"]`);if(!el)return;el.querySelector('.th').innerHTML=thumbs(classes[i]);el.querySelector('.cnt').textContent=classes[i].s.length+'장';el.querySelector('[data-clr]').hidden=!classes[i].s.length;readyCheck()}
+function readyCheck(){
+  const ok=classes.every(c=>c.s.length>=3);
+  $('trainBtn').disabled=!ok||busy;
+  if(!busy&&!model)$('tStat').textContent=ok?`준비 완료 — 총 ${classes.reduce((a,c)=>a+c.s.length,0)}장. ‘학습 시작’을 누르세요.`:'클래스마다 사진을 3장 이상 담으면 학습할 수 있어요.';
+  if(!model)setStep(ok?1:0);
+}
+function addSample(i,s){if(classes[i].s.length>=300)return;classes[i].s.push(s);updCard(i)}
+
+/* class card events */
+const cls=$('cls');
+cls.addEventListener('pointerdown',e=>{const b=e.target.closest('[data-cap]');if(!b||b.disabled||!stream)return;e.preventDefault();const i=+b.dataset.cap;b.classList.add('rec');addSample(i,fromVideo());holdT=setInterval(()=>addSample(i,fromVideo()),110)});
+const stopHold=()=>{if(holdT){clearInterval(holdT);holdT=null;cls.querySelectorAll('.rec').forEach(b=>b.classList.remove('rec'))}};
+['pointerup','pointercancel','blur'].forEach(t=>window.addEventListener(t,stopHold));
+cls.addEventListener('click',e=>{
+  const c=e.target.closest('[data-cap]');if(c&&e.detail===0&&stream){addSample(+c.dataset.cap,fromVideo());return}
+  const d=e.target.closest('[data-del]');if(d){classes.splice(+d.dataset.del,1);renderClasses();return}
+  const r=e.target.closest('[data-clr]');if(r){classes[+r.dataset.clr].s=[];updCard(+r.dataset.clr)}
+});
+cls.addEventListener('contextmenu',e=>{if(e.target.closest('[data-cap]'))e.preventDefault()});
+cls.addEventListener('input',e=>{if(e.target.matches('.nm'))classes[+e.target.dataset.i].name=e.target.value||'이름 없음'});
+cls.addEventListener('change',async e=>{const u=e.target.closest('[data-up]');if(!u)return;const i=+u.dataset.up;for(const f of u.files){try{addSample(i,await fromFile(f))}catch(_){}}u.value=''});
+$('addCls').onclick=()=>{if(classes.length>=6)return;classes.push({name:'클래스 '+(classes.length+1),s:[]});renderClasses()};
+
+/* camera */
+$('camOn').onclick=async()=>{
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:640},height:{ideal:480}},audio:false});
+    vid.srcObject=stream;await vid.play();
+    $('camBox').classList.add('on');$('camOn').hidden=true;$('camOff').hidden=false;
+    $('camMsg').textContent='카메라가 켜졌어요. 클래스 카드의 빨간 버튼을 누르고 있는 동안 1초에 9장 정도씩 담깁니다.';
+    renderClasses();predUI();
+  }catch(err){
+    $('camMsg').innerHTML='이 화면에서는 브라우저가 카메라 사용을 막고 있어요. 각 클래스의 <b>사진 올리기</b>를 쓰면 휴대폰에서는 카메라로 바로 찍을 수 있어요. 노트북 웹캠으로 연속 촬영하려면 이 페이지의 HTML 파일을 내 컴퓨터에서 직접 열어 주세요.';
+  }
+};
+$('camOff').onclick=()=>{stream&&stream.getTracks().forEach(t=>t.stop());stream=null;live=false;vid.srcObject=null;$('camBox').classList.remove('on');$('camOn').hidden=false;$('camOff').hidden=true;renderClasses();predUI()};
+
+/* demo data */
+const rnd=(a,b)=>a+Math.random()*(b-a);
+function shape(k){
+  const c=document.createElement('canvas');c.width=c.height=S;const g=c.getContext('2d');
+  g.fillStyle=`hsl(${rnd(0,360)},25%,${rnd(78,94)}%)`;g.fillRect(0,0,S,S);
+  g.fillStyle=`hsl(${rnd(0,360)},65%,${rnd(30,52)}%)`;
+  const r=rnd(11,21),cx=rnd(r+3,S-r-3),cy=rnd(r+3,S-r-3);
+  g.save();g.translate(cx,cy);g.rotate(k===0?0:rnd(-.35,.35));g.beginPath();
+  if(k===0)g.arc(0,0,r,0,7);else if(k===1)g.rect(-r,-r,2*r,2*r);else{g.moveTo(0,-r);g.lineTo(r,r*.85);g.lineTo(-r,r*.85);g.closePath()}
+  g.fill();g.restore();return toSample(c,S,S);
+}
+$('demo').onclick=()=>{
+  demoMode=true;
+  classes=['동그라미','네모','세모'].map((n,k)=>({name:n,s:Array.from({length:30},()=>shape(k))}));
+  renderClasses();$('demoTest').hidden=false;
+  $('camMsg').textContent='예시 데이터: 무작위 색·위치·크기의 동그라미, 네모, 세모 그림을 30장씩 만들었어요. 이제 학습을 시작해 보세요.';
+  $('s2').scrollIntoView({behavior:'smooth'});
+};
+
+/* model */
+const ARCH=['입력 64×64×3','합성곱 8','풀링','합성곱 16','풀링','합성곱 32','풀링','완전연결 32','출력 = 클래스 수'];
+$('arch').innerHTML=ARCH.map(a=>`<span>${a}</span>`).join('<i>→</i>');
+function build(n){
+  const m=tf.sequential();
+  m.add(tf.layers.conv2d({inputShape:[S,S,3],filters:8,kernelSize:3,padding:'same',activation:'relu'}));
+  m.add(tf.layers.maxPooling2d({poolSize:2}));
+  m.add(tf.layers.conv2d({filters:16,kernelSize:3,padding:'same',activation:'relu'}));
+  m.add(tf.layers.maxPooling2d({poolSize:2}));
+  m.add(tf.layers.conv2d({filters:32,kernelSize:3,padding:'same',activation:'relu'}));
+  m.add(tf.layers.maxPooling2d({poolSize:2}));
+  m.add(tf.layers.flatten());
+  m.add(tf.layers.dropout({rate:.3}));
+  m.add(tf.layers.dense({units:32,activation:'relu'}));
+  m.add(tf.layers.dense({units:n,activation:'softmax'}));
+  m.compile({optimizer:tf.train.adam(.002),loss:'categoricalCrossentropy',metrics:['accuracy']});
+  return m;
+}
+function flip(src){const d=new Float32Array(src.length);for(let y=0;y<S;y++)for(let x=0;x<S;x++){const a=(y*S+x)*3,b=(y*S+S-1-x)*3;d[a]=src[b];d[a+1]=src[b+1];d[a+2]=src[b+2]}return d}
+
+$('trainBtn').onclick=async()=>{
+  if(typeof tf==='undefined'){$('tStat').textContent='TensorFlow.js를 불러오지 못했어요. 인터넷 연결을 확인하고 새로고침해 주세요.';return}
+  busy=true;live=false;$('trainBtn').disabled=true;setStep(2);
+  names=classes.map(c=>c.name);const n=classes.length;
+  const N=classes.reduce((a,c)=>a+c.s.length*2,0),P=S*S*3;
+  const X=new Float32Array(N*P),Y=new Float32Array(N*n);let k=0;
+  classes.forEach((c,ci)=>c.s.forEach(s=>{for(const v of [s.x,flip(s.x)]){X.set(v,k*P);Y[k*n+ci]=1;k++}}));
+  const xs=tf.tensor4d(X,[N,S,S,3]),ys=tf.tensor2d(Y,[N,n]);
+  if(model){model.dispose();model=null}
+  const m=build(n);hist=[];draw();
+  const E=+$('ep').value;
+  $('tStat').textContent=`학습 데이터 ${N}장(반전 포함)으로 시작합니다…`;
+  try{
+    await m.fit(xs,ys,{epochs:E,batchSize:16,shuffle:true,callbacks:{onEpochEnd:async(e,l)=>{
+      const acc=l.acc??l.accuracy;hist.push({loss:l.loss,acc});
+      $('bar').style.width=((e+1)/E*100)+'%';
+      $('tStat').textContent=`${e+1} / ${E}번째 반복 · 손실 ${l.loss.toFixed(3)} · 정확도 ${(acc*100).toFixed(0)}%`;
+      $('accBig').textContent=(acc*100).toFixed(0)+'%';$('lossBig').textContent=l.loss.toFixed(2);
+      draw();await tf.nextFrame();
+    }}});
+    model=m;feat=tf.model({inputs:m.inputs,outputs:m.layers[0].output});
+    $('tStat').textContent+=' — 학습 완료! 아래에서 새 사진을 분류해 보세요.';
+    setStep(3);$('verdict').textContent='새 사진을 넣어 보세요';
+  }catch(err){$('tStat').textContent='학습 중 오류가 났어요: '+err.message;m.dispose()}
+  xs.dispose();ys.dispose();busy=false;readyCheck();predUI();
+};
+
+/* chart */
+const svg=$('svg');
+function draw(){
+  const w=svg.clientWidth||600,h=200,p=8;svg.setAttribute('viewBox',`0 0 ${w} ${h}`);
+  if(!hist.length){svg.innerHTML=`<text x="${w/2}" y="${h/2}" text-anchor="middle" fill="currentColor" opacity=".5" font-size="14">학습을 시작하면 그래프가 그려져요</text>`;return}
+  const maxL=Math.max(...hist.map(d=>d.loss),.01),E=Math.max(+$('ep').value-1,1);
+  const X=i=>p+i/E*(w-2*p),Yl=v=>h-p-v/maxL*(h-2*p),Ya=v=>h-p-v*(h-2*p);
+  const line=(f,col)=>`<polyline fill="none" stroke="${col}" stroke-width="2.5" stroke-linejoin="round" points="${hist.map((d,i)=>X(i)+','+f(d)).join(' ')}"/>`;
+  svg.innerHTML=`<line x1="${p}" x2="${w-p}" y1="${Ya(1)}" y2="${Ya(1)}" stroke="currentColor" opacity=".15" stroke-dasharray="4 4"/>`+line(d=>Yl(d.loss),'var(--red)')+line(d=>Ya(d.acc),'var(--sl)');
+}
+const ro=new ResizeObserver(draw);ro.observe(svg);
+
+/* prediction */
+$('fm').innerHTML=Array.from({length:8},(_,i)=>`<canvas width="64" height="64" id="fm${i}" aria-label="특징 지도 ${i+1}"></canvas>`).join('');
+function predUI(){
+  const ok=!!model&&!busy;
+  $('snap').disabled=!(ok&&stream);$('pUp').disabled=!ok;$('upLbl').style.opacity=ok?1:.4;
+  $('liveBtn').disabled=!(ok&&stream);$('liveBtn').textContent=live?'실시간 분류 끄기':'실시간 분류 켜기';
+  $('demoTest').disabled=!ok;
+}
+function predict(s){
+  if(!model)return;
+  $('pIn').getContext('2d').drawImage(work,0,0);
+  const c=(32*S+32)*3;$('pxv').textContent=`가운데 픽셀 R ${s.x[c].toFixed(2)} · G ${s.x[c+1].toFixed(2)} · B ${s.x[c+2].toFixed(2)}`;
+  const t=tf.tensor4d(s.x,[1,S,S,3]),pt=model.predict(t),ft=feat.predict(t);
+  const p=Array.from(pt.dataSync()),f=ft.dataSync();t.dispose();pt.dispose();ft.dispose();
+  for(let ch=0;ch<8;ch++){
+    let mn=Infinity,mx=-Infinity;for(let i=0;i<S*S;i++){const v=f[i*8+ch];if(v<mn)mn=v;if(v>mx)mx=v}
+    const cv=$('fm'+ch),g=cv.getContext('2d'),im=g.createImageData(S,S),r=mx-mn||1;
+    for(let i=0;i<S*S;i++){const v=(f[i*8+ch]-mn)/r*255;im.data[i*4]=v*.75;im.data[i*4+1]=v*.92;im.data[i*4+2]=v;im.data[i*4+3]=255}
+    g.putImageData(im,0,0);
+  }
+  const top=p.indexOf(Math.max(...p));
+  $('prob').innerHTML=names.map((n,i)=>`<div class="pr${i===top?' top':''}"><div class="t"><span>${esc(n)}</span><span>${(p[i]*100).toFixed(1)}%</span></div><div class="b"><div style="width:${(p[i]*100).toFixed(1)}%"></div></div></div>`).join('');
+  $('verdict').className='';
+  $('verdict').textContent=`예측: ${names[top]} (${(p[top]*100).toFixed(0)}% 확신)`;
+}
+$('snap').onclick=()=>{if(stream)predict(fromVideo())};
+$('pUp').onchange=async e=>{const f=e.target.files[0];if(f)predict(await fromFile(f));e.target.value=''};
+$('demoTest').onclick=()=>predict(shape(Math.floor(Math.random()*3)));
+let last=0;
+function loop(ts){if(!live)return;if(ts-last>180&&stream&&model){last=ts;predict(fromVideo())}requestAnimationFrame(loop)}
+$('liveBtn').onclick=()=>{live=!live;predUI();if(live)requestAnimationFrame(loop)};
+
+renderClasses();draw();predUI();
+}
+</script>
+</body></html>
