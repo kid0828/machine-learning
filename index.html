@@ -7,6 +7,8 @@
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;600;700&family=Noto+Serif+KR:wght@600;700&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#10191e);--ink:light-dark(#121212,#eef2f4);--mut:light-dark(#596168,#9fb0ba);--red:#e3120b;--sl:light-dark(#2e6f8e,#7cbbdb);--pn:light-dark(#e3ecf0,#182730);--rule:light-dark(#cfd8dd,#2b3d48)}
+@supports not (color:light-dark(#000,#fff)){:root{--bg:#fff;--ink:#121212;--mut:#596168;--sl:#2e6f8e;--pn:#e3ecf0;--rule:#cfd8dd}@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#10191e;--ink:#eef2f4;--mut:#9fb0ba;--sl:#7cbbdb;--pn:#182730;--rule:#2b3d48}}:root[data-theme=dark]{--bg:#10191e;--ink:#eef2f4;--mut:#9fb0ba;--sl:#7cbbdb;--pn:#182730;--rule:#2b3d48}}
+[hidden]{display:none!important}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 'Noto Sans KR',system-ui,sans-serif;overflow-x:clip}
@@ -66,7 +68,7 @@ h1{font-size:clamp(32px,5vw,50px);max-width:18ch}
 .empty{font-size:14px;color:var(--mut)}
 .row{display:flex;flex-wrap:wrap;gap:8px}
 .hold{background:var(--red);border-color:var(--red);color:#fff;user-select:none;-webkit-user-select:none}
-.hold.rec{box-shadow:0 0 0 4px color-mix(in srgb,var(--red) 30%,transparent)}
+.hold.rec{box-shadow:0 0 0 4px rgba(227,18,11,.3)}
 .addrow{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 .note{font-size:13px;color:var(--mut)}
 </style>
@@ -100,7 +102,7 @@ label.f{display:flex;align-items:center;gap:10px;font-size:15px;margin-bottom:14
 select{font:16px 'Noto Sans KR',sans-serif;min-height:44px;padding:0 10px;border:1.5px solid var(--rule);border-radius:6px;background:var(--bg);color:var(--ink)}
 .prog{height:10px;background:var(--pn);margin:16px 0 8px}
 .prog div{height:100%;width:0;background:var(--red);transition:width .2s}
-#tStat{font-size:15px;font-weight:600}
+#tStat{font-size:15px;font-weight:600}#tStat.warn{color:var(--red)}
 .chart{background:var(--pn);padding:14px 14px 8px}
 .chart svg{width:100%;height:200px;display:block}
 .leg{display:flex;gap:16px;font-size:13px;margin-top:6px;color:var(--mut)}
@@ -115,6 +117,8 @@ select{font:16px 'Noto Sans KR',sans-serif;min-height:44px;padding:0 10px;border
       <div class="arch" id="arch"></div>
       <label class="f">반복 횟수(에포크)
         <select id="ep"><option>15</option><option selected>25</option><option>40</option><option>60</option></select></label>
+      <label class="f">계산 장치
+        <select id="dev"><option value="auto" selected>자동 (GPU, 안 되면 CPU)</option><option value="webgl">GPU</option><option value="cpu">CPU (느리지만 안정적)</option></select></label>
       <button id="trainBtn">학습 시작</button>
       <div class="prog"><div id="bar"></div></div>
       <div id="tStat" class="mut">클래스마다 사진을 3장 이상 담으면 학습할 수 있어요.</div>
@@ -143,7 +147,7 @@ select{font:16px 'Noto Sans KR',sans-serif;min-height:44px;padding:0 10px;border
 .prob{display:grid;gap:10px}
 .pr{display:grid;grid-template-columns:minmax(0,1fr) 3.5em;gap:8px;align-items:center;font-size:15px}
 .pr .t{grid-column:1/-1;display:flex;justify-content:space-between;font-weight:600}
-.pr .b{grid-column:1/-1;height:12px;background:color-mix(in srgb,var(--ink) 10%,transparent)}
+.pr .b{grid-column:1/-1;height:12px;background:rgba(128,128,128,.2)}
 .pr .b div{height:100%;background:var(--sl);transition:width .25s}
 .pr.top .b div{background:var(--red)}.pr.top .t{color:var(--red)}
 #verdict{font:700 clamp(26px,4vw,38px)/1.2 'Noto Serif KR',serif;margin:6px 0 0}
@@ -183,11 +187,20 @@ footer{padding:24px 0 48px;font-size:13px;color:var(--mut)}
     <div><h3>학습 정확도 ≠ 실전 정확도</h3><p>학습 정확도 100%라도 새 사진에서 틀릴 수 있어요(과적합). 새 사진으로 꼭 시험해 보세요.</p></div>
   </div>
 </section>
+<style>
+#diag{background:var(--pn);padding:12px 16px;margin-bottom:20px}
+#diag summary{cursor:pointer;font-weight:700;min-height:32px}
+#dg{font-size:14px;margin:8px 0 12px;display:grid;gap:4px;overflow-wrap:anywhere}#dg b{margin-right:6px}
+</style>
+<div class="wrap"><details id="diag"><summary>잘 안 되나요? 환경 진단 보기</summary><div id="dg"></div><button class="ghost" id="dgCopy">진단 결과 복사</button> <span id="dgMsg" class="mut" style="font-size:14px"></span></details></div>
 <footer class="wrap">TensorFlow.js로 브라우저 안에서 학습하고 예측합니다. 페이지를 닫으면 모은 사진과 모델은 사라집니다.</footer>
 
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
 <script>
 {
+const errs=[];
+window.addEventListener('error',e=>{errs.push(e.message||'스크립트 오류');try{diag()}catch(_){}});
+window.addEventListener('unhandledrejection',e=>{errs.push(String(e.reason&&e.reason.message||e.reason));try{diag()}catch(_){}});
 const S=64,$=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let classes=[{name:'클래스 1',s:[]},{name:'클래스 2',s:[]},{name:'클래스 3',s:[]}];
@@ -222,11 +235,12 @@ function renderClasses(){$('cls').innerHTML=classes.map(cardHTML).join('');ready
 function updCard(i){const el=$('cls').querySelector(`.card[data-i="${i}"]`);if(!el)return;el.querySelector('.th').innerHTML=thumbs(classes[i]);el.querySelector('.cnt').textContent=classes[i].s.length+'장';el.querySelector('[data-clr]').hidden=!classes[i].s.length;readyCheck()}
 function readyCheck(){
   const ok=classes.every(c=>c.s.length>=3);
-  $('trainBtn').disabled=!ok||busy;
+  $('trainBtn').disabled=busy;$('tStat').classList.remove('warn');
   const need=classes.filter(c=>c.s.length<3).map(c=>`${c.name} ${3-c.s.length}장`);
   if(!busy)$('tStat').textContent=ok?`준비 완료 — 총 ${classes.reduce((a,c)=>a+c.s.length,0)}장. ‘학습 시작’을 누르세요.`:`클래스마다 3장 이상 필요해요. 더 필요한 사진: ${need.join(', ')}`+(classes.some(c=>!c.s.length)&&classes.length>2?' (안 쓰는 클래스는 × 로 지우세요)':'');
   if(!model)setStep(ok?1:0);
 }
+function warn(t){$('tStat').textContent=t;$('tStat').classList.add('warn')}
 function addSample(i,s){if(classes[i].s.length>=300)return;classes[i].s.push(s);updCard(i)}
 
 /* class card events */
@@ -302,40 +316,61 @@ function build(n){
 }
 function flip(src){const d=new Float32Array(src.length);for(let y=0;y<S;y++)for(let x=0;x<S;x++){const a=(y*S+x)*3,b=(y*S+S-1-x)*3;d[a]=src[b];d[a+1]=src[b+1];d[a+2]=src[b+2]}return d}
 
-$('trainBtn').onclick=async()=>{
-  if(typeof tf==='undefined'){$('tStat').textContent='TensorFlow.js를 불러오지 못했어요. 인터넷 연결을 확인하고 새로고침해 주세요.';return}
-  busy=true;live=false;$('trainBtn').disabled=true;setStep(2);
-  names=classes.map(c=>c.name);const n=classes.length;
-  const N=classes.reduce((a,c)=>a+c.s.length*2,0),P=S*S*3;
-  const X=new Float32Array(N*P),Y=new Float32Array(N*n);let k=0;
-  classes.forEach((c,ci)=>c.s.forEach(s=>{for(const v of [s.x,flip(s.x)]){X.set(v,k*P);Y[k*n+ci]=1;k++}}));
-  const xs=tf.tensor4d(X,[N,S,S,3]),ys=tf.tensor2d(Y,[N,n]);
-  if(model){model.dispose();model=null}
-  const E=+$('ep').value;let m=null,msg='',bad=false;
-  try{
-   await tf.ready();
-   for(let attempt=0;attempt<2;attempt++){
-    m=build(n);hist=[];draw();bad=false;
-    $('tStat').textContent=`학습 데이터 ${N}장(반전 포함)으로 시작합니다…`+(attempt?' (호환 모드)':'');
-    await m.fit(xs,ys,{epochs:E,batchSize:16,shuffle:true,callbacks:{onEpochEnd:async(e,l)=>{
+async function fitOn(be,X,Y,N,n,E){
+  if(tf.getBackend()!==be){const ok=await tf.setBackend(be);if(!ok)throw new Error(be+' 사용 불가')}
+  await tf.ready();
+  const nm=be==='cpu'?'CPU':'GPU',B=Math.ceil(N/16);
+  const xs=tf.tensor4d(X,[N,S,S,3]),ys=tf.tensor2d(Y,[N,n]),m=build(n);
+  hist=[];draw();let bad=false,ep=0,tick=Date.now(),first=true;
+  $('tStat').textContent=`${nm}로 학습 준비 중… 처음 한 번은 몇 초 걸릴 수 있어요.`;
+  await tf.nextFrame();
+  const fitP=m.fit(xs,ys,{epochs:E,batchSize:16,shuffle:true,callbacks:{
+    onBatchEnd:async b=>{tick=Date.now();first=false;$('bar').style.width=((ep+(b+1)/B)/E*100)+'%';
+      $('tStat').textContent=`${ep+1} / ${E}번째 반복 · 묶음 ${b+1}/${B} · ${nm} 계산 중`;await tf.nextFrame()},
+    onEpochEnd:async(e,l)=>{ep=e+1;tick=Date.now();
       if(!isFinite(l.loss)){bad=true;m.stopTraining=true;return}
       const acc=l.acc??l.accuracy;hist.push({loss:l.loss,acc});
-      $('bar').style.width=((e+1)/E*100)+'%';
-      $('tStat').textContent=`${e+1} / ${E}번째 반복 · 손실 ${l.loss.toFixed(3)} · 정확도 ${(acc*100).toFixed(0)}%`;
+      $('tStat').textContent=`${e+1} / ${E}번째 반복 · 손실 ${l.loss.toFixed(3)} · 정확도 ${(acc*100).toFixed(0)}% · ${nm}`;
       $('accBig').textContent=(acc*100).toFixed(0)+'%';$('lossBig').textContent=l.loss.toFixed(2);
-      draw();await tf.nextFrame();
-    }}});
-    if(!bad||tf.getBackend()==='cpu')break;
-    /* iPad·iPhone GPU에서 계산이 깨지면(NaN) CPU로 다시 학습 */
-    m.dispose();m=null;await tf.setBackend('cpu');
-   }
-   if(bad)throw new Error('계산 값이 깨졌어요(NaN). 사진 수를 줄여 다시 시도해 보세요.');
-   model=m;feat=tf.model({inputs:m.inputs,outputs:m.layers[0].output});
-   msg=`${$('tStat').textContent} — 학습 완료! 아래에서 새 사진을 분류해 보세요.`;
-  }catch(err){msg='학습 중 오류가 났어요: '+(err&&err.message||err);if(m)m.dispose()}
-  xs.dispose();ys.dispose();busy=false;readyCheck();predUI();
-  $('tStat').textContent=msg;
+      draw();await tf.nextFrame()}}}).then(()=>'done');
+  let t;const watch=be==='cpu'?new Promise(()=>{}):new Promise(r=>{t=setInterval(()=>{if(Date.now()-tick>(first?15000:30000))r('stall')},1000)});
+  const r=await Promise.race([fitP,watch]);clearInterval(t);
+  if(r==='stall'){m.stopTraining=true;errs.push('GPU 학습이 응답 없음');return {stall:true}}
+  xs.dispose();ys.dispose();
+  if(bad){m.dispose();errs.push('GPU 계산 값 깨짐(NaN)');return {bad:true}}
+  return {m,nm};
+}
+$('trainBtn').onclick=async()=>{
+  if(busy)return;
+  if(typeof tf==='undefined'){warn('TensorFlow.js(학습 라이브러리)를 불러오지 못했어요. 인터넷 연결을 확인하고 새로고침해 주세요.');return}
+  const need=classes.filter(c=>c.s.length<3);
+  if(need.length){warn(`아직 학습할 수 없어요 — 클래스마다 사진이 3장 이상 필요해요. 부족: ${need.map(c=>`${c.name} ${c.s.length}장`).join(', ')}`);$('s1').scrollIntoView({behavior:'smooth'});return}
+  busy=true;live=false;$('trainBtn').disabled=true;$('trainBtn').textContent='학습 중…';$('tStat').classList.remove('warn');setStep(2);
+  $('tStat').textContent='사진을 숫자로 바꾸는 중…';$('bar').style.width='0';
+  await new Promise(r=>setTimeout(r,30));
+  let msg='';
+  try{
+    names=classes.map(c=>c.name);const n=classes.length;
+    const N=classes.reduce((a,c)=>a+c.s.length*2,0),P=S*S*3;
+    const X=new Float32Array(N*P),Y=new Float32Array(N*n);let k=0;
+    classes.forEach((c,ci)=>c.s.forEach(s=>{for(const v of [s.x,flip(s.x)]){X.set(v,k*P);Y[k*n+ci]=1;k++}}));
+    if(model){model.dispose();model=null}
+    const E=+$('ep').value,mode=$('dev').value;
+    const order=mode==='auto'?['webgl','cpu']:[mode];
+    let res=null;
+    for(const be of order){
+      try{res=await fitOn(be,X,Y,N,n,E)}catch(err){errs.push(be+': '+(err&&err.message||err));res={err}}
+      if(res.m)break;
+      if(order.length>1&&be!=='cpu')$('tStat').textContent='GPU에서 학습이 잘 안 돼서 CPU로 바꿔 다시 시작해요…';
+    }
+    if(!res||!res.m)throw new Error(res&&res.stall?'GPU가 응답하지 않아요. 계산 장치를 CPU로 바꿔 보세요.':res&&res.bad?'계산 값이 깨졌어요(NaN).':(res&&res.err&&res.err.message)||'알 수 없는 오류');
+    model=res.m;feat=tf.model({inputs:model.inputs,outputs:model.layers[0].output});
+    msg=`${$('tStat').textContent} — 학습 완료! 아래에서 새 사진을 분류해 보세요.`;
+  }catch(err){msg='학습 중 오류가 났어요: '+(err&&err.message||err);errs.push('학습: '+(err&&err.message||err))}
+  busy=false;$('trainBtn').textContent='학습 시작';readyCheck();predUI();
+  $('tStat').textContent=msg;if(!model)$('tStat').classList.add('warn');
   if(model){setStep(3);$('verdict').textContent='새 사진을 넣어 보세요'}
+  diag();
 };
 
 /* chart */
@@ -382,6 +417,21 @@ let last=0;
 function loop(ts){if(!live)return;if(ts-last>180&&stream&&model){last=ts;predict(fromVideo())}requestAnimationFrame(loop)}
 $('liveBtn').onclick=()=>{live=!live;predUI();if(live)requestAnimationFrame(loop)};
 
+function diag(){
+  const gl2=(()=>{try{return !!document.createElement('canvas').getContext('webgl2')}catch(_){return false}})();
+  const r=[['기기·브라우저',navigator.userAgent+(navigator.maxTouchPoints>1&&/Macintosh/.test(navigator.userAgent)?' (iPad로 추정)':'')],
+    ['화면',`${innerWidth}×${innerHeight}`],
+    ['최신 CSS(light-dark)',window.CSS&&CSS.supports('color','light-dark(#000,#fff)')?'지원':'미지원 — 예전 iPadOS(17.5 이전)'],
+    ['WebGL2',gl2?'있음':'없음'],
+    ['TensorFlow.js',typeof tf==='undefined'?'불러오지 못함(인터넷·차단 확인)':tf.version.tfjs]];
+  if(typeof tf!=='undefined'){r.push(['계산 장치',tf.getBackend()||'준비 전']);try{if(tf.getBackend()==='webgl')r.push(['GPU 32비트 계산',tf.env().getBool('WEBGL_RENDER_FLOAT32_CAPABLE')?'가능':'불가(16비트)'])}catch(_){}}
+  r.push(['담은 사진',classes.map(c=>`${c.name} ${c.s.length}장`).join(', ')],['모델',model?'학습됨':'없음'],['오류',errs.slice(-5).join(' / ')||'없음']);
+  $('dg').innerHTML=r.map(([k,v])=>`<div><b>${esc(k)}</b>${esc(v)}</div>`).join('');
+  return r.map(x=>x.join(': ')).join('\n');
+}
+$('diag').addEventListener('toggle',()=>{if($('diag').open)diag()});
+$('dgCopy').onclick=async()=>{const t=diag();try{await navigator.clipboard.writeText(t);$('dgMsg').textContent='복사했어요. 대화창에 붙여 넣어 주세요.'}catch(_){$('dgMsg').textContent='복사가 막혀 있어요. 위 내용을 길게 눌러 선택해 복사해 주세요.'}};
+if(typeof tf!=='undefined')tf.ready().catch(e=>errs.push('TF 준비: '+e.message));
 renderClasses();draw();predUI();
 }
 </script>
